@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>LuvPDF</title>
+<meta name="claude:search" content="Trình chỉnh sửa PDF tiếng Việt chạy trên trình duyệt. Ghép, tách, xuất trang sang ảnh, sắp xếp, xoay, xóa trang, chèn hoặc che và thay chữ, đánh số trang rồi lưu tệp mới. Công cụ kiểu Acrobat dạng gọn nhẹ.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600&display=swap">
+<style>
+:root{--bg:#e6ebf0;--panel:#fff;--ink:#17263a;--mut:#5b6b80;--line:#c3ced9;--acc:#1f5fbf;--on:#fff;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141b25;--panel:#1e2836;--ink:#e8eef6;--mut:#9fadc0;--line:#3a485c;--acc:#7fb0ff;--on:#0d1726;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#141b25;--panel:#1e2836;--ink:#e8eef6;--mut:#9fadc0;--line:#3a485c;--acc:#7fb0ff;--on:#0d1726;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Be Vietnam Pro",system-ui,sans-serif}
+header{background:var(--panel);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+h1{font-size:18px;margin:0 auto 0 0}
+button,select,input,.btn{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button,.btn{cursor:pointer}
+.main{background:var(--acc);color:var(--on);border-color:var(--acc);font-weight:600}
+#msg{padding:8px 16px;margin:0;color:var(--mut)}
+#grid{display:flex;flex-wrap:wrap;gap:20px;padding:16px;align-items:flex-end}
+figure{margin:0;width:160px;text-align:center}
+figure img{max-width:100%;max-height:220px;background:#fff;border:1px solid var(--line);cursor:pointer}
+figure button{padding:2px 8px}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;max-width:96vw;max-height:92vh;padding:12px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;align-items:center}
+#scroll{overflow:auto;max-height:65vh}
+#stage{position:relative;cursor:crosshair;touch-action:none;width:max-content}
+#stage canvas{display:block;background:#fff}
+#stage img{position:absolute;transform-origin:0 100%;pointer-events:none}
+#sel{position:absolute;border:2px dashed #1f5fbf;pointer-events:none}
+nav{display:flex;gap:4px;overflow-x:auto;padding:8px 16px 0;border-bottom:1px solid var(--line);background:var(--panel)}
+nav button{border:0;border-bottom:3px solid transparent;border-radius:0;white-space:nowrap}
+nav button[aria-selected=true]{border-bottom-color:var(--acc);color:var(--acc);font-weight:600}
+figure.sel img{outline:4px solid var(--acc)}
+[hidden]{display:none!important}
+#opts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:12px 16px 0}
+#rows div{margin-bottom:6px}
+#rows input{width:76px}
+#home{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;padding:24px 16px;max-width:960px;margin:auto}
+#home button{text-align:left;padding:20px;border-top:6px solid var(--acc)}
+#home b{display:block;font-size:18px}
+</style>
+</head>
+<body>
+<header>
+<h1>LuvPDF</h1>
+<label class="btn">Thêm tệp PDF<input id="file" type="file" accept="application/pdf" multiple hidden></label>
+<label data-tab="number">Số trang <select id="num"><option value="c">Giữa, phía dưới</option><option value="r">Phải, phía dưới</option></select></label>
+<label data-tab="number">Bắt đầu từ <input id="start" type="number" value="1" style="width:70px"></label>
+<label data-tab="image">Định dạng <select id="fmt"><option value="jpeg">JPG</option><option value="png">PNG</option></select></label>
+<label data-tab="image">Độ nét <select id="dpi"><option value="96">Thường (96 dpi)</option><option value="150" selected>Rõ (150 dpi)</option><option value="300">In ấn (300 dpi)</option></select></label>
+<button id="clear">Làm lại</button>
+<button id="save" class="main">Lưu PDF</button>
+</header>
+<nav role="tablist"><button role="tab" data-t="home">Trang chủ</button><button role="tab" data-t="image">PDF sang ảnh</button><button role="tab" data-t="merge">Ghép PDF</button><button role="tab" data-t="split">Tách PDF</button><button role="tab" data-t="arrange">Sắp xếp, xoay, xóa</button><button role="tab" data-t="edit">Sửa chữ</button><button role="tab" data-t="number">Đánh số trang</button></nav>
+<div data-tab="split" id="opts">
+<label>Kiểu tách <select id="mode"><option value="fixed">Theo khoảng cố định</option><option value="custom">Khoảng tùy chỉnh</option><option value="each">Từng trang riêng lẻ</option><option value="pick">Các trang đã bấm chọn, gộp một tệp</option></select></label>
+<label data-m="fixed">Số trang mỗi tệp <input id="every" type="number" min="1" value="2" style="width:80px"></label>
+<div data-m="custom"><div id="rows"></div><button id="add">+ Thêm khoảng</button> <label><input id="join" type="checkbox"> Nối tất cả các khoảng vào một tệp PDF</label></div>
+<strong id="info" aria-live="polite"></strong>
+</div>
+<p id="msg">Thêm một hoặc nhiều tệp PDF để bắt đầu. Kéo thả để đổi thứ tự, bấm vào trang để sửa chữ.</p>
+<main data-tab="home" id="home">
+<button data-go="merge"><b>Nối PDF</b>Ghép nhiều tệp thành một theo thứ tự bạn chọn.</button>
+<button data-go="split"><b>Tách PDF</b>Tách theo khoảng hoặc từng trang.</button>
+<button data-go="image"><b>PDF sang ảnh</b>Xuất mỗi trang thành ảnh JPG hoặc PNG.</button>
+<button data-go="number"><b>Đánh số trang</b>Thêm số vào cuối mỗi trang.</button>
+</main>
+<div id="grid"></div>
+<dialog id="ed">
+<div class="tools">
+<input id="txt" placeholder="Nội dung chữ" aria-label="Nội dung chữ">
+<label>Cỡ <input id="size" type="number" value="13" min="6" max="72" style="width:64px"></label>
+<select id="font" aria-label="Phông chữ"><option>Times New Roman</option><option>Arial</option></select>
+<label><input id="cover" type="checkbox"> Che chữ cũ</label>
+<button id="undo">Hoàn tác</button><button id="close" class="main">Xong</button>
+</div>
+<div class="tools">Bấm để chèn chữ. Muốn thay chữ cũ: chọn “Che chữ cũ” rồi kéo một khung quanh đoạn đó.</div>
+<div id="scroll"><div id="stage"></div></div>
+</dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const docs=[];let pages=[],cur,view,drag,tab='merge';
+const help={home:'',image:'Thêm tệp PDF, chọn định dạng và độ nét, rồi bấm “Xuất ảnh”. Từ hai trang trở lên sẽ nén vào tệp .zip.',merge:'Thêm từ hai tệp trở lên, kéo thả hoặc dùng ◀ ▶ để đổi thứ tự, rồi bấm “Lưu tệp ghép”.',split:'Chọn kiểu tách rồi bấm “Tách PDF”. Từ hai tệp trở lên sẽ được nén chung vào một tệp .zip.',arrange:'Kéo thả để đổi thứ tự. Dùng ↻ để xoay, ✕ để xóa.',edit:'Bấm vào trang cần sửa chữ.',number:'Chọn vị trí và số bắt đầu. Số trang xuất hiện trong tệp sau khi lưu.'};
+const say=t=>$('msg').textContent=t;
+const total=p=>(p.base+p.rot)%360;
+const vp=(p,s)=>p.page.getViewport({scale:s,rotation:total(p)});
+
+$('file').onchange=async e=>{
+  for(const f of [...e.target.files]){
+    try{
+      say('Đang mở '+f.name+'…');
+      const bytes=new Uint8Array(await f.arrayBuffer());
+      const lib=await PDFLib.PDFDocument.load(bytes);
+      const js=await pdfjsLib.getDocument({data:bytes.slice()}).promise;
+      const d=docs.push(lib)-1;
+      for(let i=0;i<js.numPages;i++){
+        const page=await js.getPage(i+1);
+        pages.push({d,i,page,base:page.rotate,rot:0,items:[]});
+      }
+    }catch(err){say('Không mở được '+f.name+'. Tệp có thể bị khóa mật khẩu hoặc bị hỏng.');continue}
+    say(pages.length+' trang đã sẵn sàng.');
+  }
+  e.target.value='';draw();
+};
+
+async function canvasOf(p,s){
+  const v=vp(p,s),c=document.createElement('canvas');
+  c.width=v.width;c.height=v.height;
+  await p.page.render({canvasContext:c.getContext('2d'),viewport:v}).promise;
+  return c;
+}
+
+function draw(){
+  $('grid').textContent='';
+  pages.forEach((p,n)=>{
+    const f=document.createElement('figure');f.draggable=true;
+    const img=new Image();img.alt='Trang '+(n+1);img.draggable=false;
+    img.onclick=()=>{if(tab==='edit')open(p);else if(tab==='split'){p.sel=!p.sel;f.classList.toggle('sel',p.sel);$('mode').value='pick';info()}};
+    if(tab==='split'&&p.sel)f.className='sel';
+    const key=p.rot+':'+p.items.length;
+    if(p.key===key)img.src=p.thumb;
+    else canvasOf(p,.3).then(async c=>{
+      const g=c.getContext('2d'),v=vp(p,.3);
+      for(const t of p.items){
+        const m=new Image();m.src=t.png;await m.decode();
+        const[x,y]=v.convertToViewportPoint(t.x,t.y);
+        g.save();g.translate(x,y);g.rotate((total(p)-t.r)*Math.PI/180);
+        g.drawImage(m,0,-t.h*.3,t.w*.3,t.h*.3);g.restore();
+      }
+      img.src=p.thumb=c.toDataURL();p.key=key;
+    });
+    const cap=document.createElement('figcaption');cap.textContent='Trang '+(n+1);
+    f.append(img,cap);
+    [['◀','Chuyển lên trước',()=>move(n,n-1)],['▶','Chuyển ra sau',()=>move(n,n+1)],
+     ['↻','Xoay trang',()=>{p.rot=(p.rot+90)%360;draw()}],['✕','Xóa trang',()=>{pages.splice(n,1);draw()}]]
+    .filter((_,k)=>tab==='arrange'||(tab==='merge'&&k!==2)).forEach(([t,l,fn])=>{const b=document.createElement('button');b.textContent=t;b.title=l;b.ariaLabel=l;b.onclick=fn;f.append(b)});
+    f.ondragstart=e=>{drag=n;e.dataTransfer.setData('text',n)};
+    f.ondragover=e=>e.preventDefault();
+    f.ondrop=e=>{e.preventDefault();if(drag!=null)move(drag,n);drag=null};
+    $('grid').append(f);
+  });
+  info();
+}
+function move(a,b){if(b<0||b>=pages.length)return;pages.splice(b,0,...pages.splice(a,1));draw()}
+
+async function open(p){
+  cur=p;
+  const s=Math.min(1.5,Math.max(.8,(innerWidth*.9)/vp(p,1).width));
+  view={s,v:vp(p,s)};
+  const c=await canvasOf(p,s);
+  $('stage').textContent='';$('stage').append(c);
+  p.items.forEach(show);
+  if(!$('ed').open)$('ed').showModal();
+}
+function show(t){
+  const m=new Image(),[x,y]=view.v.convertToViewportPoint(t.x,t.y);
+  m.src=t.png;
+  Object.assign(m.style,{left:x+'px',top:y-t.h*view.s+'px',width:t.w*view.s+'px',height:t.h*view.s+'px',transform:`rotate(${total(cur)-t.r}deg)`});
+  $('stage').append(m);
+}
+
+// Vẽ chữ thành ảnh để giữ đúng dấu tiếng Việt
+function textImage(text,size,font,w,h){
+  const k=4,c=document.createElement('canvas'),g=c.getContext('2d'),f=`${size*k}px "${font}", serif`;
+  g.font=f;
+  const W=Math.max(w||0,g.measureText(text).width/k+2),H=Math.max(h||0,size*1.35);
+  c.width=W*k;c.height=H*k;
+  if(w){g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height)}
+  g.font=f;g.fillStyle='#000';g.textBaseline='middle';g.fillText(text,k,c.height/2);
+  return{png:c.toDataURL('image/png'),w:W,h:H};
+}
+// vx, vy: góc dưới trái, tính bằng point trên trang đang hiển thị
+function place(p,img,vx,vy){
+  const[x,y]=vp(p,1).convertToPdfPoint(vx,vy);
+  return{...img,x,y,r:total(p)};
+}
+
+let from,box;
+const pos=e=>{const r=$('stage').getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top]};
+$('stage').onpointerdown=e=>{
+  from=pos(e);$('stage').setPointerCapture(e.pointerId);
+  box=document.createElement('div');box.id='sel';$('stage').append(box);
+};
+$('stage').onpointermove=e=>{
+  if(!from||!$('cover').checked)return;
+  const[x,y]=pos(e);
+  Object.assign(box.style,{left:Math.min(x,from[0])+'px',top:Math.min(y,from[1])+'px',width:Math.abs(x-from[0])+'px',height:Math.abs(y-from[1])+'px'});
+};
+$('stage').onpointerup=e=>{
+  if(!from)return;
+  const[x,y]=pos(e),[a,b]=from,s=view.s,size=+$('size').value||13,text=$('txt').value;
+  from=null;box.remove();
+  let t;
+  if($('cover').checked){
+    const w=Math.abs(x-a)/s,h=Math.abs(y-b)/s;
+    if(w<4||h<4)return;
+    t=place(cur,textImage(text,size,$('font').value,w,h),Math.min(x,a)/s,Math.max(y,b)/s);
+  }else{
+    if(!text){$('txt').focus();return}
+    const im=textImage(text,size,$('font').value);
+    t=place(cur,im,x/s,y/s+im.h/2);
+  }
+  cur.items.push(t);show(t);
+};
+$('undo').onclick=()=>{if(cur.items.pop()){cur.key='';open(cur)}};
+$('close').onclick=()=>$('ed').close();
+$('ed').onclose=()=>draw();
+
+async function build(list=pages,mode=''){
+  const{PDFDocument,degrees}=PDFLib,out=await PDFDocument.create(),copies=new Map();
+  for(let d=0;d<docs.length;d++){
+    const same=list.filter(p=>p.d===d);
+    if(!same.length)continue;
+    const got=await out.copyPages(docs[d],same.map(p=>p.i));
+    same.forEach((p,k)=>copies.set(p,got[k]));
+  }
+  const first=parseInt($('start').value,10);
+  for(let n=0;n<list.length;n++){
+    const p=list[n],pg=out.addPage(copies.get(p)),items=[...p.items];
+    pg.setRotation(degrees(total(p)));
+    if(mode){
+      const v=vp(p,1),im=textImage(String((isNaN(first)?1:first)+n),12,'Times New Roman');
+      items.push(place(p,im,mode==='c'?(v.width-im.w)/2:v.width-im.w-42,v.height-24));
+    }
+    for(const t of items)pg.drawImage(await out.embedPng(t.png),{x:t.x,y:t.y,width:t.w,height:t.h,rotate:degrees(t.r)});
+  }
+  return out.save();
+}
+let downloads=null;
+window.claude?.use('downloads').then(d=>downloads=d);
+async function give(filename,data){
+  if(downloads)await downloads.save({filename,data});
+  else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download=filename;a.click()}
+  say('Đã tạo '+filename+'.');
+}
+// Danh sách các tệp sẽ tạo ở tab Tách
+function parts(){
+  const mode=$('mode').value,len=pages.length,out=[];
+  const part=(a,b)=>({list:pages.slice(a-1,b),name:a===b?'trang-'+a:'trang-'+a+'-'+b});
+  if(mode==='fixed'){
+    const n=Number($('every').value);
+    if(Number.isInteger(n)&&n>0)for(let a=1;a<=len;a+=n)out.push(part(a,Math.min(a+n-1,len)));
+  }else if(mode==='each'){
+    for(let a=1;a<=len;a++)out.push(part(a,a));
+  }else if(mode==='custom'){
+    for(const row of $('rows').children){
+      const[a,b]=[...row.querySelectorAll('input')].map(i=>Number(i.value));
+      if(!Number.isInteger(a)||!Number.isInteger(b)||a<1||b<a||b>len)return[];
+      out.push(part(a,b));
+    }
+    if($('join').checked&&out.length>1)return[{list:out.flatMap(x=>x.list),name:'cac-khoang-da-noi'}];
+  }else{
+    const s=pages.filter(p=>p.sel);
+    if(s.length)out.push({list:s,name:'trang-da-chon'});
+  }
+  return out;
+}
+function info(){
+  const mode=$('mode').value;
+  document.querySelectorAll('[data-m]').forEach(el=>el.hidden=el.dataset.m!==mode);
+  const n=parts().length;
+  $('info').textContent=!pages.length?'':n?'Sẽ tạo '+n+' tệp PDF'+(n>1?', nén trong một tệp .zip.':'.'):'Chưa có trang hoặc khoảng hợp lệ.';
+}
+function addRow(){
+  const d=document.createElement('div');
+  d.innerHTML='<label>Từ trang <input type="number" min="1" value="1"></label> <label>đến <input type="number" min="1" value="2"></label> <button aria-label="Xóa khoảng">✕</button>';
+  d.querySelector('button').onclick=()=>{d.remove();info()};
+  $('rows').append(d);info();
+}
+$('opts').oninput=info;
+$('add').onclick=addRow;
+async function images(){
+  const doc=await pdfjsLib.getDocument({data:await build(pages)}).promise,z=new JSZip();
+  const type=$('fmt').value,ext=type==='jpeg'?'.jpg':'.png';
+  let blob,name;
+  for(let i=1;i<=doc.numPages;i++){
+    say('Đang xuất trang '+i+'/'+doc.numPages+'…');
+    const page=await doc.getPage(i),v=page.getViewport({scale:$('dpi').value/72}),c=document.createElement('canvas');
+    c.width=v.width;c.height=v.height;
+    await page.render({canvasContext:c.getContext('2d'),viewport:v}).promise;
+    blob=await new Promise(r=>c.toBlob(r,'image/'+type,.92));
+    name='trang-'+String(i).padStart(2,'0')+ext;
+    z.file(name,blob);
+  }
+  if(doc.numPages===1)await give(name,blob);
+  else await give('anh-cac-trang.zip',await z.generateAsync({type:'blob'}));
+}
+const pdf=async(l,m)=>new Blob([await build(l,m)],{type:'application/pdf'});
+async function run(){
+  if(!pages.length){say('Chưa có trang nào. Hãy thêm tệp PDF trước.');return}
+  const g=tab==='split'?parts():[{list:pages}];
+  if(!g.length){say('Hãy kiểm tra lại số trang hoặc khoảng trang, hoặc bấm chọn trang cần tách.');return}
+  try{
+    say('Đang tạo tệp…');
+    if(tab==='image')await images();
+    else if(g.length>1){
+      const z=new JSZip();
+      for(let k=0;k<g.length;k++)z.file(String(k+1).padStart(2,'0')+'_'+g[k].name+'.pdf',await build(g[k].list));
+      await give('cac-phan-da-tach.zip',await z.generateAsync({type:'blob'}));
+    }else await give(tab==='split'?g[0].name+'.pdf':tab==='merge'?'tai-lieu-da-ghep.pdf':'tai-lieu-da-sua.pdf',await pdf(g[0].list,tab==='number'?$('num').value:''));
+  }catch(err){say('Chưa lưu được tệp. Hãy bấm nút lưu để thử lại.')}
+}
+$('save').onclick=run;
+$('clear').onclick=()=>{pages=[];docs.length=0;draw();say(help[tab])};
+function show_tab(t){
+  tab=t;
+  document.querySelectorAll('[data-t]').forEach(b=>b.ariaSelected=b.dataset.t===t);
+  document.querySelectorAll('[data-tab]').forEach(el=>el.hidden=el.dataset.tab!==t);
+  $('save').textContent={merge:'Lưu tệp ghép',split:'Tách PDF',image:'Xuất ảnh'}[t]||'Lưu PDF';
+  say(help[t]);draw();
+  ['grid','msg','save','clear'].forEach(id=>$(id).hidden=t==='home');
+  document.querySelector('.btn').hidden=t==='home';
+}
+document.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>show_tab(b.dataset.t));
+document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>show_tab(b.dataset.go));
+addRow();
+show_tab('home');
+</script>
+</body>
+</html>
